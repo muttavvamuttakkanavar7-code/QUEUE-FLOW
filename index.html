@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>QUEUEFLOW – Visualizing queue data structures</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ink: #3d3a5c;
+    --ink-soft: #6f6c8f;
+    --bg-a: #f1ecff;   /* lavender mist */
+    --bg-b: #e6f7f1;   /* mint milk */
+    --card: #ffffffcc;
+
+    --lav: #cdbff7;  --lav-d: #8d78e0;  --lav-bg: #efeaff;
+    --mint: #bdebd9; --mint-d: #3fae88; --mint-bg: #e8f8f1;
+    --peach: #ffd3b8; --peach-d: #e98650; --peach-bg: #fff0e6;
+
+    --radius: 20px;
+    --shadow: 0 8px 24px rgba(120, 100, 190, .14);
+    --shadow-lg: 0 14px 34px rgba(120, 100, 190, .22);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; padding: 0; overflow: hidden; }   /* outer page never scrolls */
+  body {
+    font-family: "Nunito", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    color: var(--ink);
+    background:
+      radial-gradient(circle at 12% 8%, #ffe3ee 0, transparent 38%),
+      radial-gradient(circle at 92% 12%, #dcefff 0, transparent 40%),
+      linear-gradient(135deg, var(--bg-a), var(--bg-b));
+  }
+
+  /* ===== Dashboard (home) ===== */
+  #home {
+    position: fixed; inset: 0;
+    display: grid; grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr); justify-items: center;
+    width: 100vw; height: 100vh; height: 100dvh; overflow: hidden; padding: 16px;
+    opacity: 1; visibility: visible;
+    transition: opacity .3s ease, visibility 0s linear 0s;
+  }
+  #home.away { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .3s ease, visibility 0s linear .3s; }
+
+  header { grid-row: 2; align-self: center; text-align: center; }
+  h1 {
+    margin: 0; font-family: "Fredoka", "Nunito", system-ui, sans-serif; font-weight: 700;
+    font-size: clamp(1.9rem, 5vw, 3rem); letter-spacing: .12em; line-height: 1.1;
+    background: linear-gradient(90deg, var(--lav-d), #e27fa8 50%, var(--peach-d));
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .tagline { margin: 2px 0 0; color: var(--ink-soft); font-size: clamp(.85rem, 2.2vw, 1rem); font-weight: 600; }
+
+  /* Tabs */
+  nav { grid-row: 3; align-self: start; margin-top: clamp(18px, 3.5vh, 32px); display: flex; flex-direction: row; justify-content: center; align-items: center; gap: 20px; }
+  .tab {
+    --c: var(--lav); --cd: var(--lav-d); --cb: var(--lav-bg);
+    appearance: none; border: 2px solid transparent; cursor: pointer;
+    background: var(--cb); color: var(--cd);
+    font: 700 1rem/1 "Fredoka", "Nunito", system-ui, sans-serif;
+    padding: 0 16px; border-radius: 999px;
+    display: flex; align-items: center; justify-content: center; text-align: center;
+    width: 160px; height: 50px;
+    font-size: 1rem;
+    box-shadow: var(--shadow);
+    transition: transform .2s ease, box-shadow .2s ease, background .2s ease, color .2s ease, border-color .2s ease;
+  }
+  .tab[data-key="circular"] { --c: var(--mint);  --cd: var(--mint-d);  --cb: var(--mint-bg); }
+  .tab[data-key="priority"] { --c: var(--peach); --cd: var(--peach-d); --cb: var(--peach-bg); }
+  .tab:hover { transform: translateY(-3px); box-shadow: var(--shadow-lg); background: var(--c); color: var(--ink); }
+  .tab:focus-visible { outline: 3px solid var(--cd); outline-offset: 3px; }
+  .tab[aria-selected="true"] {
+    background: var(--cd); color: #fff; border-color: #fff;
+    transform: translateY(-2px); box-shadow: 0 0 0 4px var(--c), var(--shadow-lg);
+  }
+
+  /* ===== Full-screen app view ===== */
+  #appview {
+    position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh;
+    margin: 0; padding: 0; border: 0; z-index: 10;
+    background: linear-gradient(135deg, var(--bg-a), var(--bg-b));
+    opacity: 0; visibility: hidden; pointer-events: none;
+    transition: opacity .3s ease, visibility 0s linear .3s;
+  }
+  #appview.on { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity .3s ease, visibility 0s linear 0s; }
+  #frame {
+    position: absolute; inset: 0; display: block; width: 100%; height: 100%;
+    margin: 0; padding: 0; border: 0; background: #fff;
+    opacity: 0; transition: opacity .3s ease;
+  }
+  #frame.ready { opacity: 1; }
+
+  /* Tiny back button (only exists visually while an app is open) */
+  #back {
+    position: fixed; top: 8px; right: 8px; z-index: 100;
+    width: 30px; height: 30px; padding: 0; border: 0; border-radius: 10px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    font: 700 14px/1 "Nunito", system-ui, sans-serif; color: var(--ink);
+    background: rgba(205, 191, 247, .6);
+    box-shadow: 0 2px 8px rgba(120, 100, 190, .25);
+    -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
+    opacity: 0; visibility: hidden; pointer-events: none;
+    transition: opacity .3s ease, visibility 0s linear .3s, background .2s ease, transform .2s ease, box-shadow .2s ease;
+  }
+  #back::after { content: ""; position: absolute; inset: -7px; }   /* larger tap target, same tiny look */
+  body.app-open #back { opacity: .55; visibility: visible; pointer-events: auto; transition: opacity .3s ease, visibility 0s linear 0s, background .2s ease, transform .2s ease, box-shadow .2s ease; }
+  body.app-open #back:hover, body.app-open #back:focus-visible { opacity: 1; background: rgba(189, 235, 217, .95); transform: scale(1.1); box-shadow: 0 4px 12px rgba(120, 100, 190, .35); }
+  #back:focus-visible { outline: 2px solid var(--lav-d); outline-offset: 2px; }
+
+  @media (max-width: 600px) {
+    #home { padding: 14px 12px; }
+    nav { flex-direction: column; gap: 16px; }
+    #back { width: 32px; height: 32px; top: 6px; right: 6px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition-duration: .01s !important; transition-delay: 0s !important; }
+  }
+</style>
+</head>
+<body>
+
+<div id="home">
+  <header>
+    <h1>QUEUEFLOW</h1>
+    <p class="tagline">Visualizing queue data structures</p>
+  </header>
+
+  <nav role="tablist" aria-label="Queue types">
+    <button class="tab" role="tab" id="tab-linear"   data-key="linear"   aria-selected="false">Linear Queue</button>
+    <button class="tab" role="tab" id="tab-circular" data-key="circular" aria-selected="false">Circular Queue</button>
+    <button class="tab" role="tab" id="tab-priority" data-key="priority" aria-selected="false">Priority Queue</button>
+  </nav>
+</div>
+
+<div id="appview" aria-hidden="true">
+  <iframe id="frame" title="Queue visualization"></iframe>
+</div>
+
+<button id="back" type="button" title="Back to Dashboard" aria-label="Back to Dashboard">✕</button>
+
+<script>
+(function () {
+  // Relative paths: keep these exactly as the files are named on disk (case matters on some systems).
+  var APPS = {
+    linear:   "busline.html",
+    circular: "seasoncycle.html",
+    priority: "MediPriority.html"
+  };
+  var TITLES = {
+    linear:   "Linear Queue – Bus line",
+    circular: "Circular Queue – Season cycle",
+    priority: "Priority Queue – Medical priority"
+  };
+
+  var body    = document.body;
+  var home    = document.getElementById("home");
+  var appview = document.getElementById("appview");
+  var frame   = document.getElementById("frame");
+  var back    = document.getElementById("back");
+  var tabs    = document.querySelectorAll(".tab");
+  var current = null;
+  var clearTimer = null;
+
+  function onKey(e) { if (e.key === "Escape") closeApp(); }
+
+  frame.addEventListener("load", function () {
+    if (!current) return;                       // ignore the blank page loaded on close
+    frame.classList.add("ready");
+    try { frame.contentWindow.addEventListener("keydown", onKey); } catch (e) {}  // Escape while the app has focus (same-origin only)
+  });
+
+  function openApp(key) {
+    if (!APPS[key] || current) return;
+    current = key;
+    clearTimeout(clearTimer);
+    frame.classList.remove("ready");
+    frame.title = TITLES[key];
+    frame.src = APPS[key];
+    body.classList.add("app-open");
+    home.classList.add("away");
+    appview.classList.add("on");
+    appview.setAttribute("aria-hidden", "false");
+    try { history.replaceState(null, "", "#" + key); } catch (e) {}
+    back.focus({ preventScroll: true });
+  }
+
+  function closeApp() {
+    if (!current) return;
+    current = null;
+    body.classList.remove("app-open");
+    home.classList.remove("away");
+    appview.classList.remove("on");
+    appview.setAttribute("aria-hidden", "true");
+    tabs.forEach(function (t) { t.setAttribute("aria-selected", "false"); });   // nothing stays highlighted
+    try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
+    clearTimer = setTimeout(function () {       // clear the iframe once the fade-out finishes
+      frame.classList.remove("ready");
+      frame.src = "about:blank";
+    }, 320);
+  }
+
+  tabs.forEach(function (t, i) {
+    t.addEventListener("click", function () { openApp(t.dataset.key); });
+    t.addEventListener("keydown", function (e) {
+      var d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+      if (!d) return;
+      e.preventDefault();
+      tabs[(i + d + tabs.length) % tabs.length].focus();
+    });
+  });
+  back.addEventListener("click", closeApp);
+  document.addEventListener("keydown", onKey);
+
+  // Optional deep link, e.g. index.html#circular
+  var hash = location.hash.replace("#", "");
+  if (APPS[hash]) openApp(hash);
+})();
+</script>
+</body>
+</html>
